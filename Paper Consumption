@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- Security: the page may only talk to Google Apps Script; no outside scripts, images or forms. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+<title>Paper Plan</title>
+<style>
+  :root {
+    --bg:#0b0d12; --panel:#12151c; --panel-2:#191d27; --panel-3:#1e2330;
+    --border:#262b38; --border-soft:#1d212b; --text:#eef0f4; --muted:#8b93a7;
+    --accent:#5b8def; --accent-2:#3fd0a0; --warn:#eab84d; --danger:#e5586e; --ok:#3fd0a0;
+    --bar:#5b8def; --grid:#232837;
+    --radius:14px; --radius-sm:9px;
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans Devanagari",Roboto,sans-serif;
+    --shadow:0 10px 30px rgba(0,0,0,.35);
+  }
+  :root[data-theme="light"] {
+    --bg:#f4f6fa; --panel:#ffffff; --panel-2:#f3f5f9; --panel-3:#e9edf4;
+    --border:#d9dee8; --border-soft:#e7eaf0; --text:#141a26; --muted:#5d6678;
+    --accent:#2f6fe0; --accent-2:#0f9b72; --warn:#a66d00; --danger:#c62f47; --ok:#0f8a65;
+    --bar:#2f6fe0; --grid:#e6e9ef; --shadow:0 8px 24px rgba(20,30,50,.08);
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body { background:var(--bg); color:var(--text); font-family:var(--font); font-size:14px; line-height:1.45; }
+  button,input,select,textarea { font:inherit; color:inherit; }
+  .hidden { display:none !important; }
+  .muted { color:var(--muted); }
+  .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  h1,h2,h3 { margin:0; font-weight:650; letter-spacing:-.01em; }
+  h2 { font-size:18px; } h3 { font-size:15px; }
+
+  /* ---------- login ---------- */
+  .center { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .card { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:22px; box-shadow:var(--shadow); }
+  .login { width:100%; max-width:380px; }
+  .login h1 { font-size:22px; margin-bottom:4px; }
+  .field { display:flex; flex-direction:column; gap:5px; margin-top:12px; }
+  .field label { font-size:12px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  input[type=text],input[type=password],input[type=number],input[type=date],input[type=month],select,textarea {
+    background:var(--panel-2); border:1px solid var(--border); border-radius:var(--radius-sm); padding:9px 11px; outline:none; width:100%;
+  }
+  input:focus,select:focus,textarea:focus { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 22%,transparent); }
+  textarea { min-height:160px; font-family:ui-monospace,Consolas,monospace; font-size:12px; white-space:pre; }
+  .btn { background:var(--panel-3); border:1px solid var(--border); border-radius:var(--radius-sm); padding:8px 14px; cursor:pointer; font-weight:600; white-space:nowrap; }
+  .btn:hover { border-color:var(--accent); }
+  .btn.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .btn.danger { background:transparent; border-color:var(--danger); color:var(--danger); }
+  .btn.small { padding:4px 10px; font-size:12px; }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .msg { margin-top:12px; font-size:13px; min-height:18px; }
+  .msg.err { color:var(--danger); } .msg.ok { color:var(--ok); }
+
+  /* ---------- shell ---------- */
+  header { position:sticky; top:0; z-index:5; background:color-mix(in srgb,var(--bg) 88%,transparent); backdrop-filter:blur(8px); border-bottom:1px solid var(--border-soft); }
+  .topbar { display:flex; align-items:center; gap:12px; padding:10px 20px; flex-wrap:wrap; }
+  .brand { font-weight:700; font-size:16px; }
+  .brand small { color:var(--muted); font-weight:500; margin-left:6px; }
+  .spacer { flex:1; }
+  .chip { display:inline-flex; align-items:center; gap:6px; background:var(--panel-2); border:1px solid var(--border); padding:4px 10px; border-radius:999px; font-size:12px; }
+  nav { display:flex; gap:4px; padding:0 16px 8px; overflow-x:auto; }
+  nav button { background:none; border:none; padding:7px 12px; border-radius:8px; cursor:pointer; color:var(--muted); font-weight:600; white-space:nowrap; }
+  nav button.active { background:var(--panel-3); color:var(--text); }
+  main { padding:18px 20px 60px; max-width:1500px; margin:0 auto; }
+  .row { display:flex; gap:10px; align-items:end; flex-wrap:wrap; }
+  .row .field { margin-top:0; }
+  .section { margin-top:18px; }
+  .sec-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; flex-wrap:wrap; }
+
+  /* ---------- KPIs ---------- */
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; }
+  .kpi { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:14px 16px; }
+  .kpi .label { font-size:12px; color:var(--muted); }
+  .kpi .value { font-size:24px; font-weight:700; margin-top:4px; font-variant-numeric:tabular-nums; }
+  .kpi .sub { font-size:12px; color:var(--muted); margin-top:2px; }
+  .kpi.hl { border-color:color-mix(in srgb,var(--accent) 55%,var(--border)); }
+
+  /* ---------- tables ---------- */
+  .tablewrap { overflow:auto; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); max-height:70vh; }
+  table { border-collapse:collapse; width:100%; font-size:13px; }
+  th,td { padding:7px 10px; border-bottom:1px solid var(--border-soft); text-align:left; }
+  th { position:sticky; top:0; background:var(--panel-2); font-size:12px; color:var(--muted); font-weight:650; cursor:default; z-index:1; }
+  th.sort { cursor:pointer; } th.sort:hover { color:var(--text); }
+  tr.total td { font-weight:700; background:var(--panel-2); position:sticky; bottom:0; }
+  tbody tr:hover td { background:color-mix(in srgb,var(--panel-3) 60%,transparent); }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:11px; font-weight:700; border:1px solid var(--border); }
+  .tag.ORDER { color:var(--danger); border-color:color-mix(in srgb,var(--danger) 50%,transparent); }
+  .tag.OVERSTOCK,.tag.NO-DEMAND { color:var(--warn); border-color:color-mix(in srgb,var(--warn) 50%,transparent); }
+  .tag.OK { color:var(--ok); border-color:color-mix(in srgb,var(--ok) 50%,transparent); }
+  .tag.ON-DEMAND { color:var(--accent); border-color:color-mix(in srgb,var(--accent) 50%,transparent); }
+
+  /* ---------- checks ---------- */
+  .checks { display:flex; flex-direction:column; gap:6px; }
+  .check { display:flex; gap:10px; align-items:flex-start; padding:9px 12px; border-radius:10px; background:var(--panel); border:1px solid var(--border); }
+  .check .ic { font-weight:800; width:18px; text-align:center; }
+  .check.ok .ic { color:var(--ok); } .check.bad .ic { color:var(--danger); } .check.warn .ic { color:var(--warn); }
+
+  .grid2 { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:14px; }
+  @media (max-width:900px){ .grid2 { grid-template-columns:1fr; } main { padding:14px 16px 50px; } .topbar { padding:10px 16px; } }
+
+  /* ---------- chart ---------- */
+  .chart { position:relative; background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); padding:14px; }
+  .chart svg { width:100%; height:240px; display:block; }
+  .tip { position:absolute; pointer-events:none; background:var(--panel-3); border:1px solid var(--border); border-radius:8px; padding:6px 9px; font-size:12px; box-shadow:var(--shadow); white-space:nowrap; }
+
+  .mapping { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; }
+  .mapping .col { background:var(--panel-2); border:1px solid var(--border); border-radius:8px; padding:6px; font-size:12px; min-width:120px; }
+  .mapping .col select { padding:4px 6px; margin-top:4px; }
+  .list { margin:6px 0 0; padding-left:18px; font-size:13px; }
+  .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:20; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .modal { max-width:460px; width:100%; }
+  .secret { font-family:ui-monospace,Consolas,monospace; font-size:18px; background:var(--panel-2); padding:10px; border-radius:8px; text-align:center; letter-spacing:.06em; user-select:all; }
+  .toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:var(--panel-3); border:1px solid var(--border); padding:10px 16px; border-radius:10px; box-shadow:var(--shadow); z-index:30; max-width:90vw; }
+  .loading { opacity:.6; pointer-events:none; }
+</style>
+</head>
+<body>
+
+<!-- LOGIN -->
+<div id="login-view" class="center hidden">
+  <div class="card login">
+    <h1>Paper Plan</h1>
+    <div class="muted">Paper consumption &amp; order plan</div>
+    <div class="field"><label for="l-user">Username</label><input id="l-user" type="text" autocomplete="username" maxlength="60"></div>
+    <div class="field"><label for="l-pass">Password</label><input id="l-pass" type="password" autocomplete="current-password" maxlength="100"></div>
+    <button id="l-btn" class="btn primary" style="width:100%;margin-top:16px">Sign in</button>
+    <div id="l-msg" class="msg"></div>
+  </div>
+</div>
+
+<!-- CHANGE PASSWORD (forced or voluntary) -->
+<div id="pw-view" class="center hidden">
+  <div class="card login">
+    <h1>Set your password</h1>
+    <div class="muted" id="pw-note">At least 8 characters, with letters and numbers.</div>
+    <div class="field"><label for="pw-old">Current / temporary password</label><input id="pw-old" type="password" autocomplete="current-password"></div>
+    <div class="field"><label for="pw-new">New password</label><input id="pw-new" type="password" autocomplete="new-password"></div>
+    <div class="field"><label for="pw-new2">New password again</label><input id="pw-new2" type="password" autocomplete="new-password"></div>
+    <div class="row" style="margin-top:16px"><button id="pw-btn" class="btn primary">Save password</button><button id="pw-cancel" class="btn">Cancel</button></div>
+    <div id="pw-msg" class="msg"></div>
+  </div>
+</div>
+
+<!-- APP -->
+<div id="app-view" class="hidden">
+  <header>
+    <div class="topbar">
+      <div class="brand">Paper Plan<small id="plan-label"></small></div>
+      <div class="spacer"></div>
+      <span class="chip" id="user-chip"></span>
+      <button class="btn small" id="btn-refresh" title="Reload data">Refresh</button>
+      <button class="btn small" id="btn-theme" title="Light / dark">Theme</button>
+      <button class="btn small" id="btn-account">Account</button>
+      <button class="btn small" id="btn-logout">Log out</button>
+    </div>
+    <nav id="nav"></nav>
+  </header>
+  <main id="main"></main>
+</div>
+
+<div id="modal-root"></div>
+
+<script>
+'use strict';
+/* =========================================================
+   CONFIG — paste your Apps Script Web App URL here (ends in /exec)
+   ========================================================= */
+const API_URL = 'https://script.google.com/macros/s/AKfycbzPqA0u7g_jZ8rNeBWQuqSW4KhxmkJUnrK_0Dl1L2t_N-TBwjRroF0AhBPJsBxzHs7oVQ/exec';
+
+/* ---------- small helpers ---------- */
+const $ = id => document.getElementById(id);
+const ESC = { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;', '`':'&#96;' };
+/** Every value from the server or a user goes through esc() before it is put into HTML. */
+function esc(v){ return String(v == null ? '' : v).replace(/[&<>"'`]/g, c => ESC[c]); }
+const nf0 = new Intl.NumberFormat('en-IN', { maximumFractionDigits:0 });
+const nf1 = new Intl.NumberFormat('en-IN', { maximumFractionDigits:1, minimumFractionDigits:1 });
+const nf2 = new Intl.NumberFormat('en-IN', { maximumFractionDigits:2, minimumFractionDigits:2 });
+const kg = v => v == null || v === '' ? '' : nf0.format(Number(v) || 0);
+const t1 = v => nf1.format(Number(v) || 0);
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const monLabel = ym => ym ? MON[+ym.slice(5,7)-1] + ' ' + ym.slice(0,4) : '';
+const monShort = ym => ym ? MON[+ym.slice(5,7)-1] : '';
+const dLabel = d => d ? d.slice(8,10) + '-' + MON[+d.slice(5,7)-1] + '-' + d.slice(2,4) : '';
+function toast(msg, ms){ const t=document.createElement('div'); t.className='toast'; t.textContent=msg; document.body.appendChild(t); setTimeout(()=>t.remove(), ms||3500); }
+function ss(k, v){ try { if (v === undefined) return sessionStorage.getItem(k); if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch(e){ return null; } }
+function ls(k, v){ try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch(e){ return null; } }
+
+/* ---------- state ---------- */
+let TOKEN = ss('pp_token') || '';
+let USER = null, SETTINGS = null, PLAN = null, PLAN_VERSION = 0;
+let TAB = ss('pp_tab') || 'dashboard';
+const can = p => !!(USER && USER.perms && USER.perms.indexOf(p) >= 0);
+
+/* ---------- API: always POST, token in body (never in the URL) ---------- */
+async function api(action, payload){
+  if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(API_URL)) throw new Error('App not configured: put the Web App URL in API_URL inside index.html');
+  const body = JSON.stringify(Object.assign({ action, token: TOKEN }, payload || {}));
+  const ctl = new AbortController(); const timer = setTimeout(() => ctl.abort(), 120000);
+  let res;
+  try {
+    res = await fetch(API_URL, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body, redirect:'follow', cache:'no-store', credentials:'omit', signal:ctl.signal });
+  } catch(e) { throw new Error(e.name === 'AbortError' ? 'Server took too long. Try again.' : 'Cannot reach the server. Check internet.'); }
+  finally { clearTimeout(timer); }
+  let data;
+  try { data = JSON.parse(await res.text()); } catch(e) { throw new Error('Server returned an unexpected reply. Check the deployment.'); }
+  if (data.error === 'SESSION_EXPIRED') { logoutLocal('Your session ended. Please sign in again.'); throw new Error('Session ended'); }
+  if (data.error === 'MUST_CHANGE_PASSWORD') { showPw(true); throw new Error('Please set a new password first'); }
+  if (data.error) throw new Error(data.error);
+  return data;
+}
+
+/* =========================================================
+   LOGIN / LOGOUT / PASSWORD
+   ========================================================= */
+function show(view){ ['login-view','pw-view','app-view'].forEach(v => $(v).classList.toggle('hidden', v !== view)); }
+function logoutLocal(msg){
+  TOKEN=''; USER=null; PLAN=null; ss('pp_token', null);
+  show('login-view'); $('l-pass').value=''; $('l-msg').textContent = msg || ''; $('l-msg').className='msg err';
+}
+async function doLogin(){
+  const u=$('l-user').value.trim(), p=$('l-pass').value;
+  if(!u||!p){ $('l-msg').textContent='Enter username and password.'; $('l-msg').className='msg err'; return; }
+  $('l-btn').disabled=true; $('l-msg').textContent='Signing in…'; $('l-msg').className='msg';
+  try{
+    const r = await api('login', { username:u, password:p });
+    TOKEN=r.token; ss('pp_token', TOKEN); USER=r.user; $('l-pass').value='';
+    if (USER.mustChange) showPw(true); else startApp();
+  }catch(e){ $('l-msg').textContent=e.message; $('l-msg').className='msg err'; }
+  finally{ $('l-btn').disabled=false; }
+}
+let PW_FORCED=false;
+function showPw(forced){
+  PW_FORCED=!!forced; show('pw-view');
+  ['pw-old','pw-new','pw-new2'].forEach(i=>$(i).value='');
+  $('pw-cancel').classList.toggle('hidden', PW_FORCED);
+  $('pw-note').textContent = PW_FORCED ? 'You are on a temporary password. Set your own to continue. At least 8 characters, letters and numbers.' : 'At least 8 characters, with letters and numbers. Other devices will be signed out.';
+  $('pw-msg').textContent='';
+}
+async function savePw(){
+  const o=$('pw-old').value, n=$('pw-new').value, n2=$('pw-new2').value;
+  if(n!==n2){ $('pw-msg').textContent='The two new passwords do not match.'; $('pw-msg').className='msg err'; return; }
+  $('pw-btn').disabled=true;
+  try{
+    const r=await api('changePassword',{ oldPassword:o, newPassword:n });
+    TOKEN=r.token; ss('pp_token',TOKEN); toast('Password changed'); startApp();
+  }catch(e){ $('pw-msg').textContent=e.message; $('pw-msg').className='msg err'; }
+  finally{ $('pw-btn').disabled=false; }
+}
+
+/* =========================================================
+   APP SHELL
+   ========================================================= */
+const TABS = [
+  ['dashboard','Dashboard','view'], ['plan','Order plan','view'], ['excess','Excess stock','view'],
+  ['consumption','Consumption','view'], ['import','Import','import'], ['add','Add entry','addRecord'],
+  ['data','Data','viewData'], ['settings','Settings','view'], ['users','Users','manageUsers'],
+  ['audit','Audit log','viewAudit'], ['security','Security','security']
+];
+async function startApp(){
+  show('app-view');
+  try{
+    const r=await api('me'); USER=r.user; SETTINGS=r.settings;
+    if (USER.mustChange) return showPw(true);
+  }catch(e){ return; }
+  $('user-chip').textContent = USER.displayName + ' · ' + USER.role;
+  if (!TABS.some(t=>t[0]===TAB && can(t[2]))) TAB='dashboard';
+  renderNav(); await loadPlan(); render();
+}
+function renderNav(){
+  $('nav').innerHTML = TABS.filter(t=>can(t[2])).map(t=>`<button data-tab="${t[0]}" class="${t[0]===TAB?'active':''}">${esc(t[1])}</button>`).join('');
+}
+$('nav').addEventListener('click', e=>{ const b=e.target.closest('button[data-tab]'); if(!b) return; TAB=b.dataset.tab; ss('pp_tab',TAB); renderNav(); render(); });
+
+async function loadPlan(force){
+  try{
+    const r = await api('plan');
+    PLAN = r.plan; SETTINGS = r.settings; PLAN_VERSION = r.version;
+    $('plan-label').textContent = 'Plan for ' + monLabel(PLAN.planMonth);
+  }catch(e){ if(e.message!=='Session ended') toast(e.message); }
+}
+function render(){
+  const m=$('main');
+  const fn = { dashboard:viewDashboard, plan:viewPlan, excess:viewExcess, consumption:viewConsumption, import:viewImport, add:viewAdd, data:viewData, settings:viewSettings, users:viewUsers, audit:viewAudit, security:viewSecurity }[TAB];
+  m.innerHTML=''; if(fn) fn(m);
+}
+function needPlan(m){ if(!PLAN){ m.innerHTML='<div class="card">Could not load the plan. Press Refresh.</div>'; return false; } return true; }
+
+/* =========================================================
+   DASHBOARD
+   ========================================================= */
+function viewDashboard(m){
+  if(!needPlan(m)) return;
+  const S=PLAN.summary, rate=Number(SETTINGS.RatePerKg)||0;
+  const k=(label,value,sub,hl)=>`<div class="kpi ${hl?'hl':''}"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub||'')}</div></div>`;
+  const bad=PLAN.checks.filter(c=>!c.ok);
+  m.innerHTML = `
+    <div class="sec-head"><h2>Paper order plan: ${esc(monLabel(PLAN.planMonth))}</h2>
+      <span class="muted">${esc(SETTINGS.CompanyName||'')} · reels issued up to ${esc(dLabel(S.issuedTo))} · full-reel stock as on ${esc(dLabel(S.fullStockDate)||'—')}</span></div>
+    <div class="kpis">
+      ${k('Need for the month', t1(S.needT)+' t', 'Expected use + '+Math.round((SETTINGS.SafetyPct||0)*100)+'% safety', true)}
+      ${k('Stock counted', t1(S.stockT)+' t', Number(SETTINGS.CountPartStock)?'Full + part reels':'Full reels only')}
+      ${k('To order', t1(S.orderT)+' t', nf0.format(S.reels)+' reels · '+S.linesToOrder+' lines', true)}
+      ${k('Purchase value', '₹ '+nf2.format(S.purchaseCr)+' cr', 'At ₹'+rate+'/kg (Settings)')}
+      ${k('Excess stock', t1(S.excessT)+' t', Math.round(S.excessShare*100)+'% of stock · '+S.excessLines+' lines')}
+      ${k('Money in excess', '₹ '+nf2.format(S.excessCr)+' cr', 'At ₹'+rate+'/kg')}
+    </div>
+    <div class="grid2 section">
+      <div>
+        <div class="sec-head"><h3>Real consumption by month</h3><span class="muted">tonnes · issued + part reels issued − returned − transfers</span></div>
+        <div class="chart" id="cons-chart"></div>
+      </div>
+      <div>
+        <div class="sec-head"><h3>Checks</h3><span class="muted">${bad.length? esc(bad.length+' to look at'):'All OK'}</span></div>
+        <div class="checks">${PLAN.checks.map(c=>`<div class="check ${c.ok?'ok':(c.warnOnly?'warn':'bad')}"><span class="ic">${c.ok?'✓':'!'}</span><div><b>${esc(c.name)}</b><div class="muted">${esc(c.msg)}</div></div></div>`).join('')}</div>
+      </div>
+    </div>
+    <div class="section">
+      <div class="sec-head"><h3>Top grades to order</h3><button class="btn small" data-go="plan">Full order plan →</button></div>
+      <div class="tablewrap"><table><thead><tr><th>Class</th><th>Grade</th><th class="num">Need (kg)</th><th class="num">Stock (kg)</th><th class="num">Order (t)</th><th class="num">Reels</th><th>Trend</th></tr></thead>
+      <tbody>${PLAN.grades.filter(g=>g.order>0).slice(0,10).map(g=>`<tr><td>${esc(g.cls)}</td><td>${esc(g.grade)}</td><td class="num">${kg(g.need)}</td><td class="num">${kg(g.stock)}</td><td class="num">${t1(g.order/1000)}</td><td class="num">${kg(g.reels)}</td><td>${esc(g.trend)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing to order.</td></tr>'}</tbody></table></div>
+    </div>`;
+  m.querySelector('[data-go]').onclick=()=>{ TAB='plan'; ss('pp_tab',TAB); renderNav(); render(); };
+  drawBars($('cons-chart'), PLAN.consumption.map(c=>({ label:monShort(c.month), full:monLabel(c.month), v:c.net/1000, extra:c.days+' days · '+t1(c.perDay/1000)+' t/day'+(c.remark&&c.remark!=='OK'?' · '+c.remark:'') })));
+}
+/** Single-series bar chart: one hue, rounded tops, hover tooltip. Numbers are also in the Consumption table. */
+function drawBars(el, pts){
+  if(!pts.length){ el.innerHTML='<div class="muted">No data yet.</div>'; return; }
+  const W=640,H=240,pl=44,pr=8,pt=12,pb=26, max=Math.max(...pts.map(p=>p.v),1);
+  const step=niceStep(max/4), top=Math.ceil(max/step)*step, iw=W-pl-pr, ih=H-pt-pb, bw=Math.min(46, iw/pts.length*0.6), gap=iw/pts.length;
+  let s=`<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Real consumption by month">`;
+  for(let v=0; v<=top+1e-9; v+=step){ const y=pt+ih-(v/top)*ih; s+=`<line x1="${pl}" x2="${W-pr}" y1="${y}" y2="${y}" stroke="var(--grid)" stroke-width="1"/><text x="${pl-6}" y="${y+4}" text-anchor="end" font-size="11" fill="var(--muted)">${nf0.format(v)}</text>`; }
+  pts.forEach((p,i)=>{
+    const x=pl+gap*i+(gap-bw)/2, h=Math.max(0,(p.v/top)*ih), y=pt+ih-h, r=Math.min(4,h/2,bw/2);
+    s+=`<path d="M${x},${pt+ih} V${y+r} Q${x},${y} ${x+r},${y} H${x+bw-r} Q${x+bw},${y} ${x+bw},${y+r} V${pt+ih} Z" fill="var(--bar)"/>`;
+    s+=`<rect class="hit" data-i="${i}" x="${pl+gap*i}" y="${pt}" width="${gap}" height="${ih}" fill="transparent"/>`;
+    s+=`<text x="${x+bw/2}" y="${H-8}" text-anchor="middle" font-size="11" fill="var(--muted)">${esc(p.label)}</text>`;
+  });
+  el.innerHTML = s+'</svg><div class="tip hidden"></div>';
+  const tip=el.querySelector('.tip');
+  el.querySelectorAll('.hit').forEach(h=>{
+    h.addEventListener('mousemove',ev=>{ const p=pts[+h.dataset.i], r=el.getBoundingClientRect();
+      tip.innerHTML=`<b>${esc(p.full)}</b><br>${esc(t1(p.v))} t<br><span class="muted">${esc(p.extra)}</span>`; tip.classList.remove('hidden');
+      tip.style.left=Math.min(ev.clientX-r.left+12, r.width-tip.offsetWidth-6)+'px'; tip.style.top=(ev.clientY-r.top-10)+'px'; });
+    h.addEventListener('mouseleave',()=>tip.classList.add('hidden'));
+  });
+}
+function niceStep(x){ const p=Math.pow(10,Math.floor(Math.log10(x||1))), f=x/p; return (f<=1?1:f<=2?2:f<=5?5:10)*p; }
+
+/* =========================================================
+   ORDER PLAN (by grade / by size)
+   ========================================================= */
+const planState = { view:ls('pp_planview')||'size', action:'ORDER', cls:'', q:'', sort:'need', dir:-1 };
+function viewPlan(m){
+  if(!needPlan(m)) return;
+  const mo=PLAN.months, st=planState;
+  m.innerHTML = `
+    <div class="sec-head"><h2>Order plan for ${esc(monLabel(PLAN.planMonth))}</h2>
+      <span class="muted">ORDER = buy · ON DEMAND = need under one reel · OVERSTOCK = stock above 2× need · NO DEMAND = stock but no use in 3 months</span></div>
+    <div class="row">
+      <div class="field"><label>View</label><select id="pv-view"><option value="size">By grade &amp; width (buying list)</option><option value="grade">By grade (summary)</option></select></div>
+      <div class="field" id="pv-action-f"><label>Action</label><select id="pv-action"><option value="">All</option>${['ORDER','ON DEMAND','OK','OVERSTOCK','NO DEMAND'].map(a=>`<option>${a}</option>`).join('')}</select></div>
+      <div class="field"><label>Class</label><select id="pv-cls"><option value="">All</option><option>A</option><option>B</option><option>C</option></select></div>
+      <div class="field"><label>Search grade / width</label><input id="pv-q" type="text" placeholder="e.g. 140/18 or 1230"></div>
+      <button class="btn" id="pv-csv">Download CSV</button>
+    </div>
+    <div class="section tablewrap" id="pv-table"></div>`;
+  $('pv-view').value=st.view; $('pv-action').value=st.action; $('pv-cls').value=st.cls; $('pv-q').value=st.q;
+  const upd=()=>{ st.view=$('pv-view').value; ls('pp_planview',st.view); st.action=$('pv-action').value; st.cls=$('pv-cls').value; st.q=$('pv-q').value.trim().toLowerCase(); $('pv-action-f').classList.toggle('hidden', st.view==='grade'); drawPlanTable(); };
+  ['pv-view','pv-action','pv-cls'].forEach(i=>$(i).onchange=upd); $('pv-q').oninput=upd;
+  $('pv-csv').onclick=()=>downloadCsv(planCols(), planRows(), 'order-plan-'+st.view+'-'+PLAN.planMonth+'.csv');
+  $('pv-action-f').classList.toggle('hidden', st.view==='grade');
+  drawPlanTable();
+}
+function planCols(){
+  const mo=PLAN.months;
+  if(planState.view==='grade') return [
+    ['rank','Rank','n'],['grade','Grade (GSM/BF)'],['u0','Used '+monShort(mo[3])+' (kg)','k'],['u1','Used '+monShort(mo[4])+' (kg)','k'],['u2','Used '+monShort(mo[5])+' (kg)','k'],
+    ['need','Need '+monShort(PLAN.planMonth)+' (kg)','k'],['stock','Stock (kg)','k'],['order','Order (kg)','k'],['orderT','Order (t)','t'],['reels','Reels','k'],['linesToOrder','Lines to order','k'],['excess','Excess (kg)','k'],['trend','Trend'],['cls','Class']];
+  return [['rank','Rank','n'],['grade','Grade (GSM/BF)'],['size','Size (mm)','n'],
+    ...mo.map((x,i)=>['u'+i,'Used '+monShort(x),'k']),
+    ['perDay','kg / day','k'],['need','Need '+monShort(PLAN.planMonth)+' (kg)','k'],['fullStock','Full-reel stock','k'],['partStock','Part-reel stock','k'],['stock','Stock counted','k'],
+    ['order','Order (kg)','k'],['avgReel','Avg reel (kg)','k'],['reels','Reels','k'],['cover','Cover (days)','d'],['action','Action','tag'],['excess','Excess (kg)','k'],['trend','Trend'],['cls','Class'],['special','Special-type stock','k']];
+}
+function planRows(){
+  const st=planState;
+  let rows = st.view==='grade'
+    ? PLAN.grades.map(g=>Object.assign({},g,{u0:g.used3[0],u1:g.used3[1],u2:g.used3[2],orderT:g.order/1000}))
+    : PLAN.lines.map(l=>{ const o=Object.assign({},l); l.used.forEach((v,i)=>o['u'+i]=v); return o; });
+  rows = rows.filter(r=>(st.view==='grade'||!st.action||r.action===st.action) && (!st.cls||r.cls===st.cls) && (!st.q || (r.grade+' '+(r.size||'')).toLowerCase().indexOf(st.q)>=0));
+  const f=st.sort, d=st.dir;
+  rows.sort((a,b)=>{ const x=a[f], y=b[f]; if(x==null&&y==null) return 0; if(x==null) return 1; if(y==null) return -1; return (typeof x==='number'? x-y : String(x).localeCompare(String(y)))*d; });
+  return rows;
+}
+function drawPlanTable(){
+  const cols=planCols(), rows=planRows(), el=$('pv-table');
+  const cell=(c,r)=>{ const v=r[c[0]]; if(c[2]==='tag') return `<td><span class="tag ${esc(String(v).replace(/ /g,'-'))}">${esc(v)}</span></td>`;
+    if(c[2]==='k') return `<td class="num">${kg(v)}</td>`; if(c[2]==='t') return `<td class="num">${t1(v)}</td>`; if(c[2]==='d') return `<td class="num">${v==null?'':nf1.format(v)}</td>`;
+    if(c[2]==='n') return `<td class="num">${esc(v==null?'':v)}</td>`; return `<td>${esc(v)}</td>`; };
+  const tot={}; cols.forEach(c=>{ if(c[2]==='k'||c[2]==='t') tot[c[0]]=rows.reduce((s,r)=>s+(Number(r[c[0]])||0),0); });
+  ['perDay','avgReel'].forEach(x=>delete tot[x]);
+  el.innerHTML=`<table><thead><tr>${cols.map(c=>`<th class="sort ${c[2]&&c[2]!=='tag'?'num':''}" data-f="${esc(c[0])}">${esc(c[1])}${planState.sort===c[0]?(planState.dir<0?' ↓':' ↑'):''}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(r=>`<tr>${cols.map(c=>cell(c,r)).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length}" class="muted">No lines match.</td></tr>`}</tbody>
+    <tfoot><tr class="total">${cols.map((c,i)=> i===1?`<td>Total · ${rows.length} lines</td>`: c[0] in tot ? `<td class="num">${c[2]==='t'?t1(tot[c[0]]):kg(tot[c[0]])}</td>`:'<td></td>').join('')}</tr></tfoot></table>`;
+  el.querySelectorAll('th.sort').forEach(th=>th.onclick=()=>{ const f=th.dataset.f; if(planState.sort===f) planState.dir*=-1; else { planState.sort=f; planState.dir=-1; } drawPlanTable(); });
+}
+function downloadCsv(cols, rows, name){
+  const q=v=>{ let s=v==null?'':String(typeof v==='number'?Math.round(v*100)/100:v); if(/^[=+\-@]/.test(s)&&isNaN(Number(s))) s="'"+s; return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s; };
+  const csv=[cols.map(c=>q(c[1])).join(',')].concat(rows.map(r=>cols.map(c=>q(r[c[0]])).join(','))).join('\r\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob(['﻿'+csv],{type:'text/csv'})); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+}
+
+/* =========================================================
+   EXCESS
+   ========================================================= */
+function viewExcess(m){
+  if(!needPlan(m)) return;
+  const S=PLAN.summary, lead=SETTINGS.LeadMonths;
+  const rows=PLAN.lines.filter(l=>l.excess>0).sort((a,b)=>b.excess-a.excess);
+  m.innerHTML=`
+    <div class="sec-head"><h2>Excess stock</h2><span class="muted">Excess = stock counted − (highest month of use in the last 6 months × ${esc(lead)} month(s) to keep)</span></div>
+    <div class="kpis">
+      <div class="kpi"><div class="label">Stock counted</div><div class="value">${t1(S.stockT)} t</div></div>
+      <div class="kpi hl"><div class="label">Excess stock</div><div class="value">${t1(S.excessT)} t</div><div class="sub">${Math.round(S.excessShare*100)}% of stock</div></div>
+      <div class="kpi"><div class="label">Stock with no use in 3 months</div><div class="value">${t1(S.noDemandStockT)} t</div></div>
+      <div class="kpi"><div class="label">Money held in excess</div><div class="value">₹ ${nf2.format(S.excessCr)} cr</div></div>
+      <div class="kpi"><div class="label">Special-type stock (N, WK, VTL…)</div><div class="value">${t1(S.specialStockT)} t</div><div class="sub">Counted with plain grades</div></div>
+    </div>
+    <div class="section sec-head"><h3>${rows.length} lines with excess</h3><button class="btn small" id="ex-csv">Download CSV</button></div>
+    <div class="tablewrap"><table><thead><tr><th>Grade</th><th class="num">Size</th><th class="num">Stock (kg)</th><th class="num">Need (kg)</th><th class="num">Excess (kg)</th><th class="num">≈ Reels</th><th>Action</th><th class="num">Special-type (kg)</th></tr></thead>
+    <tbody>${rows.map(l=>`<tr><td>${esc(l.grade)}</td><td class="num">${esc(l.size)}</td><td class="num">${kg(l.stock)}</td><td class="num">${kg(l.need)}</td><td class="num">${kg(l.excess)}</td><td class="num">${l.avgReel?kg(l.excess/l.avgReel):''}</td><td><span class="tag ${esc(l.action.replace(/ /g,'-'))}">${esc(l.action)}</span></td><td class="num">${kg(l.special)}</td></tr>`).join('')}</tbody></table></div>`;
+  $('ex-csv').onclick=()=>downloadCsv([['grade','Grade'],['size','Size'],['stock','Stock kg'],['need','Need kg'],['excess','Excess kg'],['action','Action'],['special','Special-type kg']], rows, 'excess-stock-'+PLAN.planMonth+'.csv');
+}
+
+/* =========================================================
+   CONSUMPTION
+   ========================================================= */
+function viewConsumption(m){
+  if(!needPlan(m)) return;
+  const C=PLAN.consumption, tot=f=>C.reduce((s,c)=>s+c[f],0), td=tot('days');
+  const daily=PLAN.daily.slice(-62).reverse();
+  m.innerHTML=`
+    <div class="sec-head"><h2>Paper consumption, month by month</h2><span class="muted">Real consumption = reels issued + part reels issued again − part reels returned − sent to other units</span></div>
+    <div class="tablewrap"><table><thead><tr><th>Month</th><th class="num">Reels issued (kg)</th><th class="num">+ Part reels issued (kg)</th><th class="num">− Part reels returned (kg)</th><th class="num">− Transfers (kg)</th><th class="num">Real consumption (kg)</th><th class="num">Days worked</th><th class="num">kg / day</th><th>Last date</th><th>Remark</th></tr></thead>
+    <tbody>${C.map(c=>`<tr><td>${esc(monLabel(c.month))}</td><td class="num">${kg(c.issued)}</td><td class="num">${kg(c.partIssue)}</td><td class="num">${kg(c.partReturn)}</td><td class="num">${kg(c.transfers)}</td><td class="num"><b>${kg(c.net)}</b></td><td class="num">${esc(c.days)}</td><td class="num">${kg(c.perDay)}</td><td>${esc(dLabel(c.lastDate))}</td><td class="${c.remark==='OK'?'':'muted'}">${esc(c.remark)}</td></tr>`).join('')}</tbody>
+    <tfoot><tr class="total"><td>Total</td><td class="num">${kg(tot('issued'))}</td><td class="num">${kg(tot('partIssue'))}</td><td class="num">${kg(tot('partReturn'))}</td><td class="num">${kg(tot('transfers'))}</td><td class="num">${kg(tot('net'))}</td><td class="num">${td}</td><td class="num">${kg(td?tot('net')/td:0)}</td><td></td><td></td></tr></tfoot></table></div>
+    <div class="section sec-head"><h3>Day by day (last 62 days with data)</h3></div>
+    <div class="tablewrap" style="max-height:420px"><table><thead><tr><th>Date</th><th class="num">Net kg</th><th class="num">Reels issued</th></tr></thead>
+    <tbody>${daily.map(d=>`<tr><td>${esc(dLabel(d.date))}</td><td class="num">${kg(d.net)}</td><td class="num">${esc(d.reels)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+/* =========================================================
+   IMPORT (paste from Excel / ERP)
+   ========================================================= */
+const FIELDS = {
+  Issued:    ['Date','Mill','SizeMM','GSM','BF','QtyKg'],
+  PartReels: ['Type','DocNo','Date','ReelNo','SizeMM','GSM','BF','QtyKg'],
+  Transfers: ['Date','MillUnit','SizeMM','GSM','BF','QtyKg','Remark'],
+  Stock:     ['Source','StockDate','Mill','SizeMM','GSM','BF','QtyKg','ReelNo','FSC']
+};
+const FIELD_LABEL = { Date:'Date', Mill:'Mill', SizeMM:'Size (mm)', GSM:'GSM', BF:'BF', QtyKg:'Qty (kg)', Type:'Type (Issue/Return)', DocNo:'Doc No', ReelNo:'Reel No', MillUnit:'Mill / Unit', Remark:'Remark', Source:'Source', StockDate:'Stock date', FSC:'FSC' };
+const SYN = {
+  Date:['date','issuedate','docdate','transdate','trandate','dated'], Mill:['mill','millname','supplier','vendor','party','partyname'],
+  SizeMM:['sizemm','size','deckle','width','reelsize','sizeinmm'], GSM:['gsm'], BF:['bf'], QtyKg:['qtykg','qty','quantity','weight','netwt','netweight','kg','wt','qtyinkg'],
+  Type:['type'], DocNo:['docno','documentno','doc','docnumber'], ReelNo:['reelno','newreelno','reel','reelnumber'],
+  MillUnit:['millunit','unit','tounit','sentto'], Remark:['remark','remarks','note'], Source:['source'], StockDate:['stockdate'], FSC:['fsc']
+};
+const TYPE_LABEL = { Issued:'Reels issued to machine', PartReels:'Part reels (issue / return reports)', Transfers:'Transfers to other units / sales', Stock:'Stock (full or part reels)' };
+const imp = { sheet:'Issued', grid:null, map:[], hasHeader:false, preview:null };
+
+function parsePaste(txt){
+  txt = txt.replace(/\r\n?/g,'\n').replace(/\n+$/,'');
+  if(!txt.trim()) return [];
+  const lines = txt.split('\n');
+  const tab = lines[0].indexOf('\t')>=0;
+  return lines.filter(l=>l.trim()!=='').map(l=> tab ? l.split('\t') : csvSplit(l)).map(r=>r.map(c=>c.trim().replace(/^"(.*)"$/,'$1')));
+}
+function csvSplit(l){ const out=[]; let cur='', q=false; for(let i=0;i<l.length;i++){ const ch=l[i]; if(q){ if(ch==='"'&&l[i+1]==='"'){cur+='"';i++;} else if(ch==='"') q=false; else cur+=ch; } else if(ch==='"') q=true; else if(ch===','){ out.push(cur); cur=''; } else cur+=ch; } out.push(cur); return out; }
+const normH = h => String(h).toLowerCase().replace(/[^a-z0-9]/g,'');
+function autoMap(sheet, first){
+  const fields=FIELDS[sheet], used={};
+  const map = first.map(h=>{ const n=normH(h); let f = fields.find(f=>!used[f] && SYN[f].indexOf(n)>=0) || fields.find(f=>!used[f] && n.length>2 && SYN[f].some(s=>s.length>2 && n.indexOf(s)===0)); if(f) used[f]=1; return f||''; });
+  const hits = map.filter(Boolean).length;
+  if (hits >= 3) return { map, hasHeader:true };
+  return { map: first.map((_,i)=>fields[i]||''), hasHeader:false };
+}
+function viewImport(m){
+  m.innerHTML=`
+    <div class="sec-head"><h2>Import from Excel / ERP</h2><span class="muted">Copy the rows in Excel (with or without the header row) and paste below. Nothing is saved until you press Import.</span></div>
+    <div class="card">
+      <div class="row">
+        <div class="field" style="min-width:260px"><label>What are you importing?</label><select id="im-sheet">${Object.keys(TYPE_LABEL).map(k=>`<option value="${k}">${esc(TYPE_LABEL[k])}</option>`).join('')}</select></div>
+        <div class="field" id="im-mode-f"><label>If these dates are already loaded</label><select id="im-mode"><option value="replaceDates">Replace those dates (re-pasting a month)</option><option value="append">Add on top</option></select></div>
+        <div class="field hidden" id="im-src-f"><label>Stock type</label><select id="im-src"><option>Full reel</option><option>Part reel</option></select></div>
+        <div class="field hidden" id="im-sd-f"><label>Stock as on</label><input id="im-sd" type="date"></div>
+      </div>
+      <div class="muted" id="im-help" style="margin-top:8px"></div>
+      <div class="field"><label>Paste here</label><textarea id="im-text" spellcheck="false" placeholder="Paste rows copied from Excel…"></textarea></div>
+      <div id="im-map"></div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="im-prev">Check (preview)</button><button class="btn primary hidden" id="im-go">Import</button><label class="hidden" id="im-skip-l"><input type="checkbox" id="im-skip"> Skip rows with errors</label></div>
+      <div id="im-result" class="section"></div>
+    </div>
+    <div class="section"><div class="sec-head"><h3>Recent imports</h3><span class="muted">Undo removes every row of that import and brings back what it replaced.</span></div><div id="im-hist" class="tablewrap"></div></div>`;
+  $('im-sheet').value=imp.sheet;
+  const helpTxt = { Issued:'Columns: Date, Mill, Size (mm), GSM, BF, Qty (kg). Leave out sales and bulk issues to traders — enter those under Transfers if they are in this report.',
+    PartReels:'Columns: Type (Issue/Return), Doc No, Date, New Reel No, Size, GSM, BF, Qty. Rows already loaded (same Type, Doc No and Reel No) are skipped automatically.',
+    Transfers:'Columns: Date, Mill / Unit, Size, GSM, BF, Qty, Remark. Reels that are in the issue report but went to another unit or were sold.',
+    Stock:'Columns: Mill, Size, GSM, BF, Qty, Reel No, FSC. Importing replaces ALL current stock of the chosen type (full or part reels).' };
+  const sync=()=>{ imp.sheet=$('im-sheet').value; const st=imp.sheet==='Stock', dm=imp.sheet==='Issued'||imp.sheet==='Transfers';
+    $('im-mode-f').classList.toggle('hidden',!dm); $('im-src-f').classList.toggle('hidden',!st); $('im-sd-f').classList.toggle('hidden',!st);
+    $('im-help').textContent=helpTxt[imp.sheet]; reparse(); };
+  const reparse=()=>{ imp.preview=null; $('im-go').classList.add('hidden'); $('im-skip-l').classList.add('hidden'); $('im-result').innerHTML='';
+    const g=parsePaste($('im-text').value); imp.grid=g; if(!g.length){ $('im-map').innerHTML=''; return; }
+    const a=autoMap(imp.sheet,g[0]); imp.map=a.map; imp.hasHeader=a.hasHeader; drawMap(); };
+  $('im-sheet').onchange=sync; $('im-text').addEventListener('input', debounce(reparse,300));
+  $('im-prev').onclick=()=>runImport(true); $('im-go').onclick=()=>runImport(false);
+  sync(); loadImports();
+}
+function drawMap(){
+  const g=imp.grid, cols=Math.max(...g.slice(0,20).map(r=>r.length)), fields=FIELDS[imp.sheet];
+  const sample=imp.hasHeader?g[1]||[]:g[0];
+  $('im-map').innerHTML=`<div class="muted" style="margin-top:8px">${esc((imp.hasHeader?g.length-1:g.length)+' rows found. ')}${imp.hasHeader?'Header row detected.':'No header row — columns are taken in the standard order.'} Check that each column is matched correctly:</div>
+    <div class="mapping">${Array.from({length:cols}).map((_,i)=>`<div class="col"><div class="muted">${esc(imp.hasHeader?g[0][i]||'(blank)':'Column '+(i+1))}</div><div><b>${esc((sample[i]||'').slice(0,24))}</b></div>
+      <select data-ci="${i}"><option value="">— ignore —</option>${fields.map(f=>`<option value="${f}" ${imp.map[i]===f?'selected':''}>${esc(FIELD_LABEL[f])}</option>`).join('')}</select></div>`).join('')}</div>
+    <label><input type="checkbox" id="im-hdr" ${imp.hasHeader?'checked':''}> First row is a header</label>`;
+  $('im-map').querySelectorAll('select').forEach(s=>s.onchange=()=>{ imp.map[+s.dataset.ci]=s.value; imp.preview=null; $('im-go').classList.add('hidden'); });
+  $('im-hdr').onchange=e=>{ imp.hasHeader=e.target.checked; drawMap(); };
+}
+function mappedRows(){
+  const rows=(imp.hasHeader?imp.grid.slice(1):imp.grid);
+  return rows.map(r=>{ const o={}; imp.map.forEach((f,i)=>{ if(f) o[f]=r[i]==null?'':r[i]; }); return o; });
+}
+async function runImport(dry){
+  if(!imp.grid||!imp.grid.length) return toast('Paste some rows first');
+  const req=FIELDS[imp.sheet].filter(f=>['SizeMM','GSM','BF','QtyKg'].indexOf(f)>=0 || (f==='Date') || (f==='Type'));
+  const miss=req.filter(f=>imp.map.indexOf(f)<0); if(miss.length) return toast('Match these columns first: '+miss.map(f=>FIELD_LABEL[f]).join(', '));
+  if(imp.sheet==='Stock' && !$('im-sd').value) return toast('Enter the "Stock as on" date');
+  const payload={ sheet:imp.sheet, rows:mappedRows(), mode:$('im-mode').value, source:$('im-src').value, stockDate:$('im-sd').value, dryRun:dry, skipErrors:$('im-skip').checked };
+  if(!dry){
+    const p=imp.preview; let warn='Import '+nf0.format(p.toWrite)+' rows ('+nf0.format(p.kg)+' kg)?';
+    if(p.replaceCount) warn+='\n\n'+nf0.format(p.replaceCount)+' existing rows ('+nf0.format(p.replaceKg)+' kg) will be replaced.';
+    if(!confirm(warn)) return;
+  }
+  const btn=dry?$('im-prev'):$('im-go'); btn.disabled=true; btn.textContent=dry?'Checking…':'Importing…';
+  try{
+    const r=await api('import',payload);
+    if(dry){ imp.preview=r; showPreview(r); }
+    else { toast('Imported '+nf0.format(r.toWrite)+' rows'); $('im-text').value=''; imp.grid=null; $('im-map').innerHTML=''; $('im-go').classList.add('hidden'); $('im-skip-l').classList.add('hidden');
+      $('im-result').innerHTML=`<div class="check ok"><span class="ic">✓</span><div><b>Imported ${esc(nf0.format(r.toWrite))} rows · ${esc(kg(r.kg))} kg</b><div class="muted">Batch ${esc(r.batch)}${r.replaceCount?' · replaced '+esc(nf0.format(r.replaceCount))+' old rows':''}${r.dupSkipped?' · '+esc(r.dupSkipped)+' duplicates skipped':''}</div></div></div>`;
+      loadImports(); await loadPlan(); }
+  }catch(e){ toast(e.message, 6000); }
+  finally{ btn.disabled=false; btn.textContent=dry?'Check (preview)':'Import'; }
+}
+function showPreview(r){
+  const cols=FIELDS[imp.sheet].filter(f=>f!=='Source'&&f!=='StockDate').concat(['Grade','TypeCode']);
+  $('im-result').innerHTML=`
+    <div class="kpis">
+      <div class="kpi"><div class="label">Rows OK</div><div class="value">${esc(nf0.format(r.valid))}</div><div class="sub">of ${esc(nf0.format(r.totalRows))} pasted</div></div>
+      <div class="kpi"><div class="label">Will be added</div><div class="value">${esc(nf0.format(r.toWrite))}</div><div class="sub">${esc(kg(r.kg))} kg</div></div>
+      <div class="kpi"><div class="label">Dates</div><div class="value" style="font-size:16px">${esc(dLabel(r.from))} → ${esc(dLabel(r.to))}</div></div>
+      ${r.replaceCount?`<div class="kpi hl"><div class="label">Will replace</div><div class="value">${esc(nf0.format(r.replaceCount))}</div><div class="sub">${esc(kg(r.replaceKg))} kg already loaded</div></div>`:''}
+      ${r.dupSkipped?`<div class="kpi"><div class="label">Duplicates skipped</div><div class="value">${esc(r.dupSkipped)}</div></div>`:''}
+      ${r.errorCount?`<div class="kpi"><div class="label">Errors</div><div class="value" style="color:var(--danger)">${esc(r.errorCount)}</div></div>`:''}
+    </div>
+    ${r.overlap?`<div class="check warn section"><span class="ic">!</span><div><b>${esc(nf0.format(r.overlap))} rows already exist for these dates.</b><div class="muted">"Add on top" will count them twice. Choose "Replace those dates" if you are re-pasting a month.</div></div></div>`:''}
+    ${r.errors.length?`<div class="section"><b style="color:var(--danger)">Errors (row numbers are pasted data rows)</b><ul class="list">${r.errors.slice(0,30).map(x=>`<li>Row ${esc(x.row)}: ${esc(x.msg)}</li>`).join('')}</ul></div>`:''}
+    ${r.warnings.length?`<div class="section"><b style="color:var(--warn)">Please check</b><ul class="list">${r.warnings.slice(0,30).map(x=>`<li>Row ${esc(x.row)}: ${esc(x.msg)}</li>`).join('')}</ul></div>`:''}
+    <div class="section muted">First rows as the app understood them:</div>
+    <div class="tablewrap" style="max-height:300px"><table><thead><tr>${cols.map(c=>`<th>${esc(FIELD_LABEL[c]||c)}</th>`).join('')}</tr></thead><tbody>${r.sample.map(s=>`<tr>${cols.map(c=>`<td>${esc(c==='Date'?dLabel(s[c]):s[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  $('im-go').classList.toggle('hidden', !r.toWrite);
+  $('im-skip-l').classList.toggle('hidden', !r.errorCount);
+}
+async function loadImports(){
+  const el=$('im-hist'); if(!el) return;
+  try{
+    const r=await api('imports');
+    el.innerHTML=`<table><thead><tr><th>When</th><th>Type</th><th class="num">Rows</th><th class="num">kg</th><th>Dates</th><th class="num">Replaced</th><th>By</th><th>Status</th><th></th></tr></thead><tbody>${
+      r.imports.slice(0,50).map(x=>`<tr><td>${esc(x.At)}</td><td>${esc(TYPE_LABEL[x.Sheet]||x.Sheet)}</td><td class="num">${kg(x.Rows)}</td><td class="num">${kg(x.Kg)}</td><td>${esc(dLabel(x.FromDate))} – ${esc(dLabel(x.ToDate))}</td><td class="num">${kg(x.ReplacedRows)}</td><td>${esc(x.By)}</td><td>${esc(x.Status)}${x.Note?'<div class="muted">'+esc(x.Note)+'</div>':''}</td>
+        <td>${can('undoImport')&&x.Status==='Active'?`<button class="btn small danger" data-undo="${esc(x.BatchID)}">Undo</button>`:''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">No imports yet.</td></tr>'}</tbody></table>`;
+    el.querySelectorAll('[data-undo]').forEach(b=>b.onclick=async()=>{
+      const reason=prompt('Undo this import? All its rows will be removed and replaced rows restored.\n\nReason:'); if(!reason) return;
+      try{ const u=await api('undoImport',{ batch:b.dataset.undo, reason }); toast('Undone: '+u.removed+' removed, '+u.restored+' restored'); loadImports(); await loadPlan(); }catch(e){ toast(e.message,6000); } });
+  }catch(e){ el.innerHTML='<div class="muted" style="padding:10px">'+esc(e.message)+'</div>'; }
+}
+function debounce(fn,ms){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>fn(...a),ms); }; }
+
+/* =========================================================
+   ADD ONE ENTRY
+   ========================================================= */
+function viewAdd(m){
+  const today=new Date(Date.now()+330*60000).toISOString().slice(0,10);
+  m.innerHTML=`
+    <div class="sec-head"><h2>Add one entry</h2><span class="muted">For transfers and single corrections. For full reports use Import.</span></div>
+    <div class="card" style="max-width:720px">
+      <div class="field"><label>Type</label><select id="ad-sheet">${Object.keys(TYPE_LABEL).map(k=>`<option value="${k}" ${k==='Transfers'?'selected':''}>${esc(TYPE_LABEL[k])}</option>`).join('')}</select></div>
+      <div id="ad-form" class="row" style="margin-top:12px"></div>
+      <div class="field"><label>Note (optional)</label><input id="ad-note" type="text" maxlength="200"></div>
+      <div class="row" style="margin-top:14px"><button class="btn primary" id="ad-save">Save entry</button></div>
+      <div id="ad-msg" class="msg"></div>
+    </div>`;
+  const draw=()=>{ const sh=$('ad-sheet').value;
+    $('ad-form').innerHTML=FIELDS[sh].map(f=>{
+      let inp;
+      if(f==='Date'||f==='StockDate') inp=`<input type="date" data-f="${f}" value="${today}" max="${today}">`;
+      else if(f==='Type') inp=`<select data-f="Type"><option>Issue</option><option>Return</option></select>`;
+      else if(f==='Source') inp=`<select data-f="Source"><option>Full reel</option><option>Part reel</option></select>`;
+      else if(['SizeMM','GSM','QtyKg'].indexOf(f)>=0) inp=`<input type="number" data-f="${f}" min="0" step="any">`;
+      else inp=`<input type="text" data-f="${f}" maxlength="${f==='Remark'?200:80}">`;
+      return `<div class="field" style="min-width:150px;flex:1"><label>${esc(FIELD_LABEL[f])}</label>${inp}</div>`; }).join(''); };
+  $('ad-sheet').onchange=draw; draw();
+  $('ad-save').onclick=async()=>{
+    const rec={}; $('ad-form').querySelectorAll('[data-f]').forEach(i=>rec[i.dataset.f]=i.value);
+    $('ad-save').disabled=true;
+    try{ const r=await api('add',{ sheet:$('ad-sheet').value, record:rec, note:$('ad-note').value });
+      $('ad-msg').textContent='Saved ('+r.id+')'+(r.warnings&&r.warnings.length?' · Check: '+r.warnings.join('; '):''); $('ad-msg').className='msg ok';
+      $('ad-form').querySelectorAll('input[type=number],input[type=text]').forEach(i=>i.value=''); await loadPlan();
+    }catch(e){ $('ad-msg').textContent=e.message; $('ad-msg').className='msg err'; }
+    finally{ $('ad-save').disabled=false; }
+  };
+}
+
+/* =========================================================
+   DATA (view / cancel records)
+   ========================================================= */
+const dataState={ sheet:'Issued', from:'', to:'', status:'Active', q:'' };
+function viewData(m){
+  m.innerHTML=`
+    <div class="sec-head"><h2>Data</h2><span class="muted">Every row ever entered. Cancelled and replaced rows are kept for the record.</span></div>
+    <div class="row">
+      <div class="field"><label>Type</label><select id="dt-sheet">${Object.keys(TYPE_LABEL).map(k=>`<option value="${k}">${esc(TYPE_LABEL[k])}</option>`).join('')}</select></div>
+      <div class="field"><label>From</label><input id="dt-from" type="date"></div>
+      <div class="field"><label>To</label><input id="dt-to" type="date"></div>
+      <div class="field"><label>Status</label><select id="dt-status"><option>Active</option><option>Cancelled</option><option>Replaced</option><option>All</option></select></div>
+      <div class="field"><label>Search</label><input id="dt-q" type="text" placeholder="mill, grade, reel no…"></div>
+      <button class="btn" id="dt-go">Show</button>
+      ${can('cancelRecord')?'<button class="btn danger" id="dt-cancel" disabled>Cancel selected</button>':''}
+    </div>
+    <div id="dt-info" class="muted section"></div>
+    <div id="dt-table" class="tablewrap"></div>`;
+  ['sheet','from','to','status','q'].forEach(k=>$('dt-'+k).value=dataState[k]);
+  $('dt-go').onclick=loadData; $('dt-q').onkeydown=e=>{ if(e.key==='Enter') loadData(); };
+  if($('dt-cancel')) $('dt-cancel').onclick=cancelSelected;
+  loadData();
+}
+async function loadData(){
+  ['sheet','from','to','status','q'].forEach(k=>dataState[k]=$('dt-'+k).value);
+  $('dt-table').classList.add('loading');
+  try{
+    const r=await api('list',{ sheet:dataState.sheet, from:dataState.from, to:dataState.to, status:dataState.status, q:dataState.q, limit:1000 });
+    const hide=['Batch','StatusBy','StatusAt'], cols=r.headers.filter(h=>hide.indexOf(h)<0), sel=can('cancelRecord');
+    $('dt-info').textContent=nf0.format(r.count)+' rows · '+kg(r.totalKg)+' kg'+(r.count>r.rows.length?' · showing newest '+r.rows.length+' (narrow the dates to see more)':'');
+    $('dt-table').innerHTML=`<table><thead><tr>${sel?'<th><input type="checkbox" id="dt-all"></th>':''}${cols.map(c=>`<th>${esc(FIELD_LABEL[c]||c)}</th>`).join('')}</tr></thead><tbody>${
+      r.rows.map(x=>`<tr>${sel?`<td>${(x.Status||'Active')==='Active'?`<input type="checkbox" data-id="${esc(x.ID)}">`:''}</td>`:''}${cols.map(c=>`<td class="${c==='QtyKg'||c==='SizeMM'?'num':''}">${esc(c==='Date'||c==='StockDate'?dLabel(x[c]):x[c])}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length+1}" class="muted">No rows.</td></tr>`}</tbody></table>`;
+    if(sel){ const boxes=()=>[...$('dt-table').querySelectorAll('input[data-id]')];
+      const upd=()=>{ const n=boxes().filter(b=>b.checked).length; $('dt-cancel').disabled=!n; $('dt-cancel').textContent=n?'Cancel '+n+' selected':'Cancel selected'; };
+      $('dt-table').addEventListener('change',upd); const all=$('dt-all'); if(all) all.onchange=()=>{ boxes().forEach(b=>b.checked=all.checked); upd(); }; upd(); }
+  }catch(e){ $('dt-table').innerHTML='<div class="muted" style="padding:10px">'+esc(e.message)+'</div>'; }
+  finally{ $('dt-table').classList.remove('loading'); }
+}
+async function cancelSelected(){
+  const ids=[...$('dt-table').querySelectorAll('input[data-id]:checked')].map(b=>b.dataset.id);
+  if(!ids.length) return;
+  const reason=prompt('Cancel '+ids.length+' row(s)? They stay in the record but stop counting.\n\nReason:'); if(!reason) return;
+  try{ const r=await api('cancel',{ sheet:dataState.sheet, ids, reason }); toast(r.cancelled+' row(s) cancelled'); loadData(); await loadPlan(); }catch(e){ toast(e.message,6000); }
+}
+
+/* =========================================================
+   SETTINGS
+   ========================================================= */
+function viewSettings(m){
+  const S=SETTINGS||{}, ed=can('editSettings'), dis=ed?'':'disabled';
+  const pct=v=>Math.round((Number(v)||0)*1000)/10;
+  m.innerHTML=`
+    <div class="sec-head"><h2>Settings</h2><span class="muted">${ed?'Every change is recorded in the audit log.':'View only — ask a Planner or the Owner to change these.'}</span></div>
+    <div class="card" style="max-width:760px">
+      <div class="row">
+        <div class="field"><label>Plan month</label><input id="st-PlanMonth" type="month" value="${esc(S.PlanMonth)}" ${dis}></div>
+        <div class="field"><label>Working days in plan month</label><input id="st-WorkingDays" type="number" min="0" max="31" value="${esc(S.WorkingDays)}" ${dis}></div>
+        <div class="field"><label>Safety stock %</label><input id="st-SafetyPct" type="number" min="0" max="100" step="0.5" value="${pct(S.SafetyPct)}" ${dis}></div>
+      </div>
+      <h3 class="section">Weights for the last 3 months (must add to 100%)</h3>
+      <div class="row" style="margin-top:8px">
+        <div class="field"><label>Last month %</label><input id="st-WeightLast" type="number" min="0" max="100" value="${pct(S.WeightLast)}" ${dis}></div>
+        <div class="field"><label>Month before %</label><input id="st-WeightPrev" type="number" min="0" max="100" value="${pct(S.WeightPrev)}" ${dis}></div>
+        <div class="field"><label>Three months back %</label><input id="st-WeightThird" type="number" min="0" max="100" value="${pct(S.WeightThird)}" ${dis}></div>
+        <div class="muted" id="st-wsum"></div>
+      </div>
+      <h3 class="section">Stock and money</h3>
+      <div class="row" style="margin-top:8px">
+        <div class="field"><label>Count part-reel stock?</label><select id="st-CountPartStock" ${dis}><option value="1">Yes</option><option value="0">No</option></select></div>
+        <div class="field"><label>Months of stock to keep (lead time)</label><input id="st-LeadMonths" type="number" min="0" max="12" step="0.5" value="${esc(S.LeadMonths)}" ${dis}></div>
+        <div class="field"><label>Average paper rate (₹/kg)</label><input id="st-RatePerKg" type="number" min="0" step="0.5" value="${esc(S.RatePerKg)}" ${dis}></div>
+      </div>
+      <h3 class="section">Data check against ERP (optional)</h3>
+      <div class="row" style="margin-top:8px">
+        <div class="field"><label>ERP issued total (kg, 0 = skip)</label><input id="st-ErpTotalKg" type="number" min="0" value="${esc(S.ErpTotalKg)}" ${dis}></div>
+        <div class="field"><label>Less: removed sales / bulk (kg)</label><input id="st-RemovedKg" type="number" min="0" value="${esc(S.RemovedKg)}" ${dis}></div>
+        <div class="field"><label>Company name</label><input id="st-CompanyName" type="text" maxlength="80" value="${esc(S.CompanyName)}" ${dis}></div>
+      </div>
+      ${ed?'<div class="row" style="margin-top:16px"><button class="btn primary" id="st-save">Save settings</button></div>':''}
+      <div id="st-msg" class="msg"></div>
+    </div>`;
+  $('st-CountPartStock').value=String(Number(S.CountPartStock)?1:0);
+  const ws=()=>{ const t=['WeightLast','WeightPrev','WeightThird'].reduce((s,k)=>s+(Number($('st-'+k).value)||0),0); $('st-wsum').innerHTML='Total: <b style="color:'+(Math.abs(t-100)<0.01?'var(--ok)':'var(--danger)')+'">'+esc(t)+'%</b>'; };
+  ['WeightLast','WeightPrev','WeightThird'].forEach(k=>$('st-'+k).oninput=ws); ws();
+  if(ed) $('st-save').onclick=async()=>{
+    const v=id=>$('st-'+id).value, p=id=>Number(v(id))/100;
+    const settings={ PlanMonth:v('PlanMonth'), WorkingDays:Number(v('WorkingDays')), SafetyPct:p('SafetyPct'), WeightLast:p('WeightLast'), WeightPrev:p('WeightPrev'), WeightThird:p('WeightThird'),
+      CountPartStock:Number(v('CountPartStock')), LeadMonths:Number(v('LeadMonths')), RatePerKg:Number(v('RatePerKg')), ErpTotalKg:Number(v('ErpTotalKg')), RemovedKg:Number(v('RemovedKg')), CompanyName:v('CompanyName') };
+    $('st-save').disabled=true;
+    try{ const r=await api('saveSettings',{ settings }); $('st-msg').textContent=r.changed?'Saved. Plan recalculated.':'Nothing changed.'; $('st-msg').className='msg ok'; await loadPlan(); }
+    catch(e){ $('st-msg').textContent=e.message; $('st-msg').className='msg err'; }
+    finally{ $('st-save').disabled=false; }
+  };
+}
+
+/* =========================================================
+   USERS (Owner)
+   ========================================================= */
+const ROLE_HELP = { Owner:'Everything, incl. users & security', Planner:'Plan, settings, import, cancel/undo', Store:'Import & add entries, view', Viewer:'View reports only' };
+function viewUsers(m){
+  m.innerHTML=`
+    <div class="sec-head"><h2>Users</h2><span class="muted">New users get a one-time temporary password and must set their own at first login.</span></div>
+    <div class="card"><div class="row">
+      <div class="field"><label>Username</label><input id="us-name" type="text" maxlength="30" placeholder="e.g. store.ramesh"></div>
+      <div class="field"><label>Full name</label><input id="us-disp" type="text" maxlength="60"></div>
+      <div class="field"><label>Role</label><select id="us-role">${Object.keys(ROLE_HELP).map(r=>`<option value="${r}" ${r==='Store'?'selected':''}>${r} — ${esc(ROLE_HELP[r])}</option>`).join('')}</select></div>
+      <button class="btn primary" id="us-add">Create user</button></div></div>
+    <div class="section tablewrap" id="us-table"></div>`;
+  $('us-add').onclick=async()=>{
+    try{ const r=await api('createUser',{ username:$('us-name').value.trim(), displayName:$('us-disp').value.trim(), role:$('us-role').value });
+      showSecret('User '+r.username+' created', r.tempPassword); $('us-name').value=''; $('us-disp').value=''; loadUsers(); }catch(e){ toast(e.message,6000); } };
+  loadUsers();
+}
+async function loadUsers(){
+  try{
+    const r=await api('users');
+    $('us-table').innerHTML=`<table><thead><tr><th>Username</th><th>Name</th><th>Role</th><th>Active</th><th>Last login</th><th>Password</th><th></th></tr></thead><tbody>${
+      r.users.map(u=>`<tr><td>${esc(u.username)}</td><td>${esc(u.displayName)}</td>
+        <td><select data-role="${esc(u.username)}">${r.roles.map(x=>`<option ${x===u.role?'selected':''}>${esc(x)}</option>`).join('')}</select></td>
+        <td><input type="checkbox" data-active="${esc(u.username)}" ${u.active?'checked':''}></td><td>${esc(u.lastLogin)}</td><td>${u.mustChange?'<span class="muted">temporary</span>':'set'}</td>
+        <td><button class="btn small" data-reset="${esc(u.username)}">Reset password</button></td></tr>`).join('')}</tbody></table>`;
+    const T=$('us-table');
+    T.querySelectorAll('[data-role]').forEach(s=>s.onchange=async()=>{ if(!confirm('Change role of '+s.dataset.role+' to '+s.value+'? They will be signed out.')) return loadUsers();
+      try{ await api('updateUser',{ username:s.dataset.role, role:s.value }); toast('Role changed'); }catch(e){ toast(e.message,6000); loadUsers(); } });
+    T.querySelectorAll('[data-active]').forEach(c=>c.onchange=async()=>{
+      try{ await api('updateUser',{ username:c.dataset.active, active:c.checked }); toast(c.checked?'User enabled':'User disabled and signed out'); }catch(e){ toast(e.message,6000); loadUsers(); } });
+    T.querySelectorAll('[data-reset]').forEach(b=>b.onclick=async()=>{ if(!confirm('Reset password for '+b.dataset.reset+'? They will be signed out everywhere.')) return;
+      try{ const x=await api('resetPassword',{ username:b.dataset.reset }); showSecret('Temporary password for '+b.dataset.reset, x.tempPassword); loadUsers(); }catch(e){ toast(e.message,6000); } });
+  }catch(e){ $('us-table').innerHTML='<div class="muted" style="padding:10px">'+esc(e.message)+'</div>'; }
+}
+function showSecret(title, pw){
+  $('modal-root').innerHTML=`<div class="modal-bg"><div class="card modal"><h3>${esc(title)}</h3>
+    <p class="muted">Give this to the person directly (not in a group). It works once — they must set their own password at first login. It will not be shown again.</p>
+    <div class="secret">${esc(pw)}</div><div class="row" style="margin-top:14px"><button class="btn" id="md-copy">Copy</button><button class="btn primary" id="md-close">Done</button></div></div></div>`;
+  $('md-copy').onclick=()=>{ navigator.clipboard && navigator.clipboard.writeText(pw).then(()=>toast('Copied')); };
+  $('md-close').onclick=()=>$('modal-root').innerHTML='';
+}
+
+/* =========================================================
+   AUDIT + SECURITY + ACCOUNT
+   ========================================================= */
+function viewAudit(m){
+  m.innerHTML=`<div class="sec-head"><h2>Audit log</h2><span class="muted">Who did what and when. Newest first (last 500).</span></div>
+    <div class="row"><div class="field"><label>Search</label><input id="au-q" type="text" placeholder="user, action, batch…"></div><button class="btn" id="au-go">Search</button></div>
+    <div class="section tablewrap" id="au-t"></div>`;
+  const go=async()=>{ try{ const r=await api('audit',{ q:$('au-q').value });
+      $('au-t').innerHTML=`<table><thead><tr><th>When</th><th>User</th><th>Role</th><th>Action</th><th>Target</th><th>Details</th></tr></thead><tbody>${r.rows.map(x=>`<tr><td style="white-space:nowrap">${esc(x.at)}</td><td>${esc(x.user)}</td><td>${esc(x.role)}</td><td>${esc(x.action)}</td><td>${esc(x.target)}</td><td>${esc(x.details)}</td></tr>`).join('')}</tbody></table>`;
+    }catch(e){ $('au-t').innerHTML='<div class="muted" style="padding:10px">'+esc(e.message)+'</div>'; } };
+  $('au-go').onclick=go; $('au-q').onkeydown=e=>{ if(e.key==='Enter') go(); }; go();
+}
+function viewSecurity(m){
+  m.innerHTML=`<div class="sec-head"><h2>Security check</h2><span class="muted">All items should be green.</span></div>
+    <div class="checks" id="sc-list"><div class="muted">Checking…</div></div>
+    <div class="row section"><button class="btn" id="sc-backup">Turn on nightly backup &amp; back up now</button><button class="btn" id="sc-re">Check again</button></div>`;
+  const go=async()=>{ try{ const r=await api('security');
+      $('sc-list').innerHTML=r.items.map(c=>`<div class="check ${c.ok?'ok':'bad'}"><span class="ic">${c.ok?'✓':'!'}</span><div><b>${esc(c.name)}</b><div class="muted">${esc(c.msg)}</div></div></div>`).join('');
+    }catch(e){ $('sc-list').innerHTML='<div class="muted">'+esc(e.message)+'</div>'; } };
+  $('sc-re').onclick=go;
+  $('sc-backup').onclick=async()=>{ $('sc-backup').disabled=true; try{ const r=await api('enableBackup'); toast('Backup taken: '+r.last); go(); }catch(e){ toast(e.message,6000); } finally{ $('sc-backup').disabled=false; } };
+  go();
+}
+function showAccount(){
+  $('modal-root').innerHTML=`<div class="modal-bg"><div class="card modal"><h3>${esc(USER.displayName)}</h3><div class="muted">${esc(USER.username)} · ${esc(USER.role)}</div>
+    <div class="row" style="margin-top:16px"><button class="btn" id="ac-pw">Change password</button><button class="btn danger" id="ac-all">Log out on all devices</button><button class="btn" id="ac-close">Close</button></div></div></div>`;
+  $('ac-close').onclick=()=>$('modal-root').innerHTML='';
+  $('ac-pw').onclick=()=>{ $('modal-root').innerHTML=''; showPw(false); };
+  $('ac-all').onclick=async()=>{ if(!confirm('Sign out on every phone and computer, including this one?')) return; try{ await api('logoutAll'); }catch(e){} $('modal-root').innerHTML=''; logoutLocal('Signed out on all devices.'); };
+}
+
+/* =========================================================
+   WIRING
+   ========================================================= */
+function applyTheme(t){ document.documentElement.setAttribute('data-theme', t); ls('pp_theme', t); }
+applyTheme(ls('pp_theme') || 'dark');
+$('btn-theme').onclick=()=>{ applyTheme(document.documentElement.getAttribute('data-theme')==='dark'?'light':'dark'); if(TAB==='dashboard') render(); };
+$('l-btn').onclick=doLogin;
+['l-user','l-pass'].forEach(i=>$(i).addEventListener('keydown',e=>{ if(e.key==='Enter') doLogin(); }));
+$('pw-btn').onclick=savePw; $('pw-cancel').onclick=()=>startApp();
+$('btn-logout').onclick=()=>logoutLocal('');
+$('btn-account').onclick=showAccount;
+$('btn-refresh').onclick=async()=>{ $('btn-refresh').disabled=true; await loadPlan(true); render(); $('btn-refresh').disabled=false; toast('Data refreshed'); };
+if (TOKEN) startApp(); else { show('login-view'); setTimeout(()=>$('l-user').focus(),50); }
+</script>
+</body>
+</html>
