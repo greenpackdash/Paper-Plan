@@ -296,7 +296,7 @@ function viewDashboard(m){
   const S=PLAN.summary, rate=Number(SETTINGS.RatePerKg)||0;
   const k=(label,value,sub,hl)=>`<div class="kpi ${hl?'hl':''}"><div class="label">${esc(label)}</div><div class="value">${esc(value)}</div><div class="sub">${esc(sub||'')}</div></div>`;
   const bad=PLAN.checks.filter(c=>!c.ok);
-  m.innerHTML = `
+  m.innerHTML = gettingStarted() + `
     <div class="sec-head"><h2>Paper order plan: ${esc(monLabel(PLAN.planMonth))}</h2>
       <span class="muted">${esc(SETTINGS.CompanyName||'')} · reels issued up to ${esc(dLabel(S.issuedTo))} · full-reel stock as on ${esc(dLabel(S.fullStockDate)||'—')}</span></div>
     <div class="kpis">
@@ -322,8 +322,19 @@ function viewDashboard(m){
       <div class="tablewrap"><table><thead><tr><th>Class</th><th>Grade</th><th class="num">Need (kg)</th><th class="num">Stock (kg)</th><th class="num">Order (t)</th><th class="num">Reels</th><th>Trend</th></tr></thead>
       <tbody>${PLAN.grades.filter(g=>g.order>0).slice(0,10).map(g=>`<tr><td>${esc(g.cls)}</td><td>${esc(g.grade)}</td><td class="num">${kg(g.need)}</td><td class="num">${kg(g.stock)}</td><td class="num">${t1(g.order/1000)}</td><td class="num">${kg(g.reels)}</td><td>${esc(g.trend)}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing to order.</td></tr>'}</tbody></table></div>
     </div>`;
+  const gi=m.querySelector('[data-go-import]'); if(gi) gi.onclick=()=>{ TAB='import'; ss('pp_tab',TAB); renderNav(); render(); };
   m.querySelector('[data-go]').onclick=()=>{ TAB='plan'; ss('pp_tab',TAB); renderNav(); render(); };
   drawBars($('cons-chart'), PLAN.consumption.map(c=>({ label:monShort(c.month), full:monLabel(c.month), v:c.net/1000, extra:c.days+' days · '+t1(c.perDay/1000)+' t/day'+(c.remark&&c.remark!=='OK'?' · '+c.remark:'') })));
+}
+function gettingStarted(){
+  if(PLAN.summary.issuedRows>0 || !can('import')) return '';
+  return `<div class="card" style="margin-bottom:16px;border-color:var(--accent)"><h3>Start here: load your reports</h3>
+    <p class="muted" style="margin:6px 0 0">The app is empty. Load the Excel reports from your ERP, in this order, on the <b>Import</b> tab:</p>
+    <ol class="list"><li><b>Paper consumption</b> report (reels issued to machine). One or more months.</li>
+      <li><b>Partial Roll Issue</b> and <b>Partial Roll Return</b> reports, same months.</li>
+      <li><b>Stock</b>: the full-reel stock report, then the part-reel stock report.</li>
+      <li>Then check the <b>Settings</b> tab (plan month, working days).</li></ol>
+    <div class="row" style="margin-top:10px"><button class="btn primary" data-go-import>Go to Import</button></div></div>`;
 }
 /** Single-series bar chart: one hue, rounded tops, hover tooltip. Numbers are also in the Consumption table. */
 function drawBars(el, pts){
@@ -468,7 +479,76 @@ const SYN = {
   MillUnit:['millunit','unit','tounit','sentto'], Remark:['remark','remarks','note'], Source:['source'], StockDate:['stockdate'], FSC:['fsc']
 };
 const TYPE_LABEL = { Issued:'Reels issued to machine', PartReels:'Part reels (issue / return reports)', Transfers:'Transfers to other units / sales', Stock:'Stock (full or part reels)' };
-const imp = { sheet:'Issued', grid:null, map:[], hasHeader:false, preview:null };
+const IMPORT_CHOICES = {
+  Issued:    { sheet:'Issued',    label:'Paper consumption: reels issued to machine' },
+  PartIssue: { sheet:'PartReels', type:'Issue',  label:'Part reels issued again (Partial Roll Issue report)' },
+  PartReturn:{ sheet:'PartReels', type:'Return', label:'Part reels returned (Partial Roll Return report)' },
+  Transfers: { sheet:'Transfers', label:'Transfers to other units / sales' },
+  Stock:     { sheet:'Stock',     label:'Stock (full reels or part reels)' }
+};
+const imp = { choice:'Issued', sheet:'Issued', type:'', grid:null, fileGrid:null, book:null, map:[], hasHeader:false, preview:null };
+/** Fields for the chosen report. For Partial Roll Issue / Return files the Type is known, so it is not asked for. */
+function fieldsFor(sheet){ return FIELDS[sheet].filter(f=>!(f==='Type' && imp.type)); }
+
+/* ---- read .xlsx in the browser (no outside library, nothing leaves the computer until you press Import) ---- */
+async function inflateRaw(u8){ const st=new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw')); return new Uint8Array(await new Response(st).arrayBuffer()); }
+async function unzip(buf){
+  const dv=new DataView(buf), u8=new Uint8Array(buf); let e=-1;
+  for(let i=u8.length-22;i>=Math.max(0,u8.length-65557);i--){ if(dv.getUint32(i,true)===0x06054b50){ e=i; break; } }
+  if(e<0) throw new Error('This does not look like an .xlsx file');
+  const n=dv.getUint16(e+10,true); let p=dv.getUint32(e+16,true); const files={};
+  for(let i=0;i<n;i++){
+    if(dv.getUint32(p,true)!==0x02014b50) break;
+    const method=dv.getUint16(p+10,true), csize=dv.getUint32(p+20,true), nl=dv.getUint16(p+28,true), el=dv.getUint16(p+30,true), cl=dv.getUint16(p+32,true), lo=dv.getUint32(p+42,true);
+    files[new TextDecoder().decode(u8.subarray(p+46,p+46+nl))]={method,csize,lo}; p+=46+nl+el+cl;
+  }
+  return { async get(name){ const f=files[name]; if(!f) return null; const nl=dv.getUint16(f.lo+26,true), el=dv.getUint16(f.lo+28,true), st=f.lo+30+nl+el, data=u8.subarray(st,st+f.csize);
+    return new TextDecoder().decode(f.method===0?data:await inflateRaw(data)); } };
+}
+function colNum(ref){ let n=0; for(const ch of ref.match(/^[A-Z]+/)[0]) n=n*26+ch.charCodeAt(0)-64; return n-1; }
+function sheetRows(doc,sst){
+  const rows=[];
+  doc.querySelectorAll('row').forEach(row=>{
+    const arr=[];
+    row.querySelectorAll('c').forEach(c=>{
+      const t=c.getAttribute('t'), ref=c.getAttribute('r'), x=c.querySelector('v'); let v='';
+      if(t==='s') v=x?(sst[+x.textContent]||''):''; else if(t==='inlineStr') v=[...c.querySelectorAll('t')].map(q=>q.textContent).join(''); else v=x?x.textContent:'';
+      arr[ref?colNum(ref):arr.length]=String(v).trim();
+    });
+    const full=Array.from(arr,x=>x==null?'':x); if(full.some(x=>x!=='')) rows.push(full);
+  });
+  return rows;
+}
+async function readXlsx(buf){
+  if(typeof DecompressionStream==='undefined') throw new Error('This browser is too old to read .xlsx. Use a current Chrome or Edge.');
+  const z=await unzip(buf), P=t=>new DOMParser().parseFromString(t,'application/xml');
+  const wbx=await z.get('xl/workbook.xml'); if(!wbx) throw new Error('Not a valid Excel file');
+  const wb=P(wbx), rel=P((await z.get('xl/_rels/workbook.xml.rels'))||'<r/>'), relMap={};
+  rel.querySelectorAll('Relationship').forEach(r=>relMap[r.getAttribute('Id')]=r.getAttribute('Target'));
+  const sst=[], ssx=await z.get('xl/sharedStrings.xml');
+  if(ssx) P(ssx).querySelectorAll('si').forEach(si=>sst.push([...si.querySelectorAll('t')].map(t=>t.textContent).join('')));
+  const out=[];
+  for(const sh of wb.querySelectorAll('sheet')){
+    const target=relMap[sh.getAttribute('r:id')]; if(!target) continue;
+    const xml=await z.get(target.charAt(0)==='/'?target.slice(1):'xl/'+target); if(!xml) continue;
+    out.push({ name:sh.getAttribute('name'), rows:sheetRows(P(xml),sst) });
+  }
+  return out;
+}
+async function readFileToBook(f){
+  if(f.size>30*1024*1024) throw new Error('File is too big (max 30 MB)');
+  const n=f.name.toLowerCase();
+  if(/\.xlsx$/.test(n)) return readXlsx(await f.arrayBuffer());
+  if(/\.(csv|txt|tsv)$/.test(n)) return [{ name:f.name, rows:parsePaste(await f.text()) }];
+  if(/\.xls$/.test(n)) throw new Error('Old .xls files are not supported. Open it in Excel, choose Save As → Excel Workbook (.xlsx), then pick that file.');
+  throw new Error('Choose an .xlsx or .csv file');
+}
+/** ERP reports often have title rows above the real header. Skip down to the row that looks most like a header. */
+function trimToHeader(g){
+  let best=-1, bi=0; const all=Object.keys(SYN);
+  g.slice(0,25).forEach((r,i)=>{ const hit=r.filter(c=>{ const n=normH(c); return n && all.some(f=>SYN[f].indexOf(n)>=0); }).length; if(hit>best){ best=hit; bi=i; } });
+  return best>=3 && bi>0 ? g.slice(bi) : g;
+}
 
 function parsePaste(txt){
   txt = txt.replace(/\r\n?/g,'\n').replace(/\n+$/,'');
@@ -480,7 +560,7 @@ function parsePaste(txt){
 function csvSplit(l){ const out=[]; let cur='', q=false; for(let i=0;i<l.length;i++){ const ch=l[i]; if(q){ if(ch==='"'&&l[i+1]==='"'){cur+='"';i++;} else if(ch==='"') q=false; else cur+=ch; } else if(ch==='"') q=true; else if(ch===','){ out.push(cur); cur=''; } else cur+=ch; } out.push(cur); return out; }
 const normH = h => String(h).toLowerCase().replace(/[^a-z0-9]/g,'');
 function autoMap(sheet, first){
-  const fields=FIELDS[sheet], used={};
+  const fields=fieldsFor(sheet), used={};
   const map = first.map(h=>{ const n=normH(h); let f = fields.find(f=>!used[f] && SYN[f].indexOf(n)>=0) || fields.find(f=>!used[f] && n.length>2 && SYN[f].some(s=>s.length>2 && n.indexOf(s)===0)); if(f) used[f]=1; return f||''; });
   const hits = map.filter(Boolean).length;
   if (hits >= 3) return { map, hasHeader:true };
@@ -488,53 +568,67 @@ function autoMap(sheet, first){
 }
 function viewImport(m){
   m.innerHTML=`
-    <div class="sec-head"><h2>Import from Excel / ERP</h2><span class="muted">Copy the rows in Excel (with or without the header row) and paste below. Nothing is saved until you press Import.</span></div>
+    <div class="sec-head"><h2>Import from Excel / ERP</h2><span class="muted">Choose the Excel report file from your ERP, check the preview, then press Import. Nothing is saved until you press Import.</span></div>
     <div class="card">
       <div class="row">
-        <div class="field" style="min-width:260px"><label>What are you importing?</label><select id="im-sheet">${Object.keys(TYPE_LABEL).map(k=>`<option value="${k}">${esc(TYPE_LABEL[k])}</option>`).join('')}</select></div>
+        <div class="field" style="min-width:260px"><label>What are you importing?</label><select id="im-sheet">${Object.keys(IMPORT_CHOICES).map(k=>`<option value="${k}">${esc(IMPORT_CHOICES[k].label)}</option>`).join('')}</select></div>
         <div class="field" id="im-mode-f"><label>If these dates are already loaded</label><select id="im-mode"><option value="replaceDates">Replace those dates (re-pasting a month)</option><option value="append">Add on top</option></select></div>
         <div class="field hidden" id="im-src-f"><label>Stock type</label><select id="im-src"><option>Full reel</option><option>Part reel</option></select></div>
         <div class="field hidden" id="im-sd-f"><label>Stock as on</label><input id="im-sd" type="date"></div>
       </div>
       <div class="muted" id="im-help" style="margin-top:8px"></div>
+      <div class="field"><label>Choose the Excel file (.xlsx) or CSV</label><input id="im-file" type="file" accept=".xlsx,.csv,.txt,.tsv"><div class="muted" id="im-file-info"></div></div>
+      <div class="field hidden" id="im-fsheet-f"><label>Sheet in the file</label><select id="im-fsheet"></select></div>
+      <div class="muted" style="margin-top:10px">…or paste the rows copied from Excel instead:</div>
       <div class="field"><label>Paste here</label><textarea id="im-text" spellcheck="false" placeholder="Paste rows copied from Excel…"></textarea></div>
       <div id="im-map"></div>
       <div class="row" style="margin-top:10px"><button class="btn" id="im-prev">Check (preview)</button><button class="btn primary hidden" id="im-go">Import</button><label class="hidden" id="im-skip-l"><input type="checkbox" id="im-skip"> Skip rows with errors</label></div>
       <div id="im-result" class="section"></div>
     </div>
     <div class="section"><div class="sec-head"><h3>Recent imports</h3><span class="muted">Undo removes every row of that import and brings back what it replaced.</span></div><div id="im-hist" class="tablewrap"></div></div>`;
-  $('im-sheet').value=imp.sheet;
-  const helpTxt = { Issued:'Columns: Date, Mill, Size (mm), GSM, BF, Qty (kg). Leave out sales and bulk issues to traders — enter those under Transfers if they are in this report.',
-    PartReels:'Columns: Type (Issue/Return), Doc No, Date, New Reel No, Size, GSM, BF, Qty. Rows already loaded (same Type, Doc No and Reel No) are skipped automatically.',
+  imp.fileGrid=null; imp.book=null; $('im-sheet').value=imp.choice;
+  const helpTxt = { Issued:'Use the paper consumption / reel issue report. Columns: Date, Mill, Size (mm), GSM, BF, Qty (kg). Leave out sales and bulk issues to traders — enter those under Transfers if they are in this report.',
+    PartIssue:'Use the Partial Roll Issue report. Columns: Doc No, Date, New Reel No, Size, GSM, BF, Qty. Rows already loaded (same Doc No and Reel No) are skipped automatically.',
+    PartReturn:'Use the Partial Roll Return report. Columns: Doc No, Date, New Reel No, Size, GSM, BF, Qty. Rows already loaded (same Doc No and Reel No) are skipped automatically.',
     Transfers:'Columns: Date, Mill / Unit, Size, GSM, BF, Qty, Remark. Reels that are in the issue report but went to another unit or were sold.',
-    Stock:'Columns: Mill, Size, GSM, BF, Qty, Reel No, FSC. Importing replaces ALL current stock of the chosen type (full or part reels).' };
-  const sync=()=>{ imp.sheet=$('im-sheet').value; const st=imp.sheet==='Stock', dm=imp.sheet==='Issued'||imp.sheet==='Transfers';
+    Stock:'Columns: Mill, Size, GSM, BF, Qty, Reel No, FSC. Pick Full reel or Part reel and the stock date below. Importing replaces ALL current stock of that type.' };
+  const sync=()=>{ imp.choice=$('im-sheet').value; const ch=IMPORT_CHOICES[imp.choice]; imp.sheet=ch.sheet; imp.type=ch.type||''; const st=imp.sheet==='Stock', dm=imp.sheet==='Issued'||imp.sheet==='Transfers';
     $('im-mode-f').classList.toggle('hidden',!dm); $('im-src-f').classList.toggle('hidden',!st); $('im-sd-f').classList.toggle('hidden',!st);
-    $('im-help').textContent=helpTxt[imp.sheet]; reparse(); };
+    $('im-help').textContent=helpTxt[imp.choice]; reparse(); };
   const reparse=()=>{ imp.preview=null; $('im-go').classList.add('hidden'); $('im-skip-l').classList.add('hidden'); $('im-result').innerHTML='';
-    const g=parsePaste($('im-text').value); imp.grid=g; if(!g.length){ $('im-map').innerHTML=''; return; }
+    const g=trimToHeader(imp.fileGrid||parsePaste($('im-text').value)); imp.grid=g; if(!g.length){ $('im-map').innerHTML=''; return; }
     const a=autoMap(imp.sheet,g[0]); imp.map=a.map; imp.hasHeader=a.hasHeader; drawMap(); };
-  $('im-sheet').onchange=sync; $('im-text').addEventListener('input', debounce(reparse,300));
+  $('im-sheet').onchange=sync;
+  $('im-text').addEventListener('input', debounce(()=>{ imp.fileGrid=null; $('im-file-info').textContent=''; $('im-fsheet-f').classList.add('hidden'); reparse(); },300));
+  const useSheet=i=>{ const sh=imp.book[i]; imp.fileGrid=sh.rows; $('im-file-info').textContent=$('im-file').files[0].name+(imp.book.length>1?' · sheet "'+sh.name+'"':'')+' · '+nf0.format(sh.rows.length)+' rows read'; reparse(); };
+  $('im-file').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; $('im-file-info').textContent='Reading…';
+    try{ const book=(await readFileToBook(f)).filter(b=>b.rows.length); if(!book.length) throw new Error('No rows found in this file');
+      imp.book=book; $('im-text').value=''; let best=0; book.forEach((b,i)=>{ if(b.rows.length>book[best].rows.length) best=i; });
+      $('im-fsheet').innerHTML=book.map((b,i)=>`<option value="${i}">${esc(b.name)} (${nf0.format(b.rows.length)} rows)</option>`).join(''); $('im-fsheet').value=String(best);
+      $('im-fsheet-f').classList.toggle('hidden',book.length<2); useSheet(best);
+    }catch(err){ imp.fileGrid=null; $('im-file-info').textContent=''; toast(err.message,7000); e.target.value=''; } };
+  $('im-fsheet').onchange=()=>useSheet(+$('im-fsheet').value);
   $('im-prev').onclick=()=>runImport(true); $('im-go').onclick=()=>runImport(false);
   sync(); loadImports();
 }
 function drawMap(){
-  const g=imp.grid, cols=Math.max(...g.slice(0,20).map(r=>r.length)), fields=FIELDS[imp.sheet];
+  const g=imp.grid, cols=Math.max(...g.slice(0,20).map(r=>r.length)), fields=fieldsFor(imp.sheet);
   const sample=imp.hasHeader?g[1]||[]:g[0];
   $('im-map').innerHTML=`<div class="muted" style="margin-top:8px">${esc((imp.hasHeader?g.length-1:g.length)+' rows found. ')}${imp.hasHeader?'Header row detected.':'No header row — columns are taken in the standard order.'} Check that each column is matched correctly:</div>
-    <div class="mapping">${Array.from({length:cols}).map((_,i)=>`<div class="col"><div class="muted">${esc(imp.hasHeader?g[0][i]||'(blank)':'Column '+(i+1))}</div><div><b>${esc((sample[i]||'').slice(0,24))}</b></div>
+    <div class="mapping">${Array.from({length:cols}).map((_,i)=>`<div class="col"><div class="muted">${esc(imp.hasHeader?g[0][i]||'(blank)':'Column '+(i+1))}</div><div><b>${esc(sampleShow(imp.map[i],sample[i]))}</b></div>
       <select data-ci="${i}"><option value="">— ignore —</option>${fields.map(f=>`<option value="${f}" ${imp.map[i]===f?'selected':''}>${esc(FIELD_LABEL[f])}</option>`).join('')}</select></div>`).join('')}</div>
     <label><input type="checkbox" id="im-hdr" ${imp.hasHeader?'checked':''}> First row is a header</label>`;
   $('im-map').querySelectorAll('select').forEach(s=>s.onchange=()=>{ imp.map[+s.dataset.ci]=s.value; imp.preview=null; $('im-go').classList.add('hidden'); });
   $('im-hdr').onchange=e=>{ imp.hasHeader=e.target.checked; drawMap(); };
 }
+function sampleShow(f,v){ v=String(v==null?'':v); if((f==='Date'||f==='StockDate') && /^\d{5}(\.\d+)?$/.test(v)){ const d=new Date(Math.round((Number(v)-25569)*86400000)); return d.getUTCDate()+'-'+MON[d.getUTCMonth()]+'-'+d.getUTCFullYear(); } return v.slice(0,24); }
 function mappedRows(){
-  const rows=(imp.hasHeader?imp.grid.slice(1):imp.grid);
-  return rows.map(r=>{ const o={}; imp.map.forEach((f,i)=>{ if(f) o[f]=r[i]==null?'':r[i]; }); return o; });
+  const rows=(imp.hasHeader?imp.grid.slice(1):imp.grid).filter(r=>{ const first=r.find(c=>String(c).trim()!==''); return first!==undefined && !/^(grand\s*)?total/i.test(String(first).trim()); });
+  return rows.map(r=>{ const o={}; imp.map.forEach((f,i)=>{ if(f) o[f]=r[i]==null?'':r[i]; }); if(imp.type) o.Type=imp.type; return o; });
 }
 async function runImport(dry){
   if(!imp.grid||!imp.grid.length) return toast('Paste some rows first');
-  const req=FIELDS[imp.sheet].filter(f=>['SizeMM','GSM','BF','QtyKg'].indexOf(f)>=0 || (f==='Date') || (f==='Type'));
+  const req=fieldsFor(imp.sheet).filter(f=>['SizeMM','GSM','BF','QtyKg'].indexOf(f)>=0 || (f==='Date') || (f==='Type'));
   const miss=req.filter(f=>imp.map.indexOf(f)<0); if(miss.length) return toast('Match these columns first: '+miss.map(f=>FIELD_LABEL[f]).join(', '));
   if(imp.sheet==='Stock' && !$('im-sd').value) return toast('Enter the "Stock as on" date');
   const payload={ sheet:imp.sheet, rows:mappedRows(), mode:$('im-mode').value, source:$('im-src').value, stockDate:$('im-sd').value, dryRun:dry, skipErrors:$('im-skip').checked };
@@ -547,7 +641,7 @@ async function runImport(dry){
   try{
     const r=await api('import',payload);
     if(dry){ imp.preview=r; showPreview(r); }
-    else { toast('Imported '+nf0.format(r.toWrite)+' rows'); $('im-text').value=''; imp.grid=null; $('im-map').innerHTML=''; $('im-go').classList.add('hidden'); $('im-skip-l').classList.add('hidden');
+    else { toast('Imported '+nf0.format(r.toWrite)+' rows'); $('im-text').value=''; imp.grid=null; imp.fileGrid=null; $('im-file').value=''; $('im-file-info').textContent=''; $('im-fsheet-f').classList.add('hidden'); $('im-map').innerHTML=''; $('im-go').classList.add('hidden'); $('im-skip-l').classList.add('hidden');
       $('im-result').innerHTML=`<div class="check ok"><span class="ic">✓</span><div><b>Imported ${esc(nf0.format(r.toWrite))} rows · ${esc(kg(r.kg))} kg</b><div class="muted">Batch ${esc(r.batch)}${r.replaceCount?' · replaced '+esc(nf0.format(r.replaceCount))+' old rows':''}${r.dupSkipped?' · '+esc(r.dupSkipped)+' duplicates skipped':''}</div></div></div>`;
       loadImports(); await loadPlan(); }
   }catch(e){ toast(e.message, 6000); }
